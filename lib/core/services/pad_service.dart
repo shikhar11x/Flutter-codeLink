@@ -1,3 +1,5 @@
+import 'dart:developer';
+
 import '../network/api_client.dart';
 
 class PadService {
@@ -16,7 +18,7 @@ class PadService {
       );
       return response.data['pad'];
     } catch (e) {
-      print('createPad error: $e');
+      log('createPad error: $e');
       return null;
     }
   }
@@ -27,7 +29,7 @@ class PadService {
       final response = await ApiClient.instance.get('/api/pads/$slug');
       return response.data['pad'];
     } catch (e) {
-      print('getPad error: $e');
+      log('getPad error: $e');
       return null;
     }
   }
@@ -41,13 +43,10 @@ class PadService {
     try {
       await ApiClient.instance.patch(
         '/api/pads/$slug',
-        data: {
-          if (content != null) 'content': content,
-          if (language != null) 'language': language,
-        },
+        data: {'content': ?content, 'language': ?language},
       );
     } catch (e) {
-      print('updatePad error: $e');
+      log('updatePad error: $e');
     }
   }
 
@@ -57,7 +56,7 @@ class PadService {
       await ApiClient.instance.delete('/api/pads/$slug');
       return true;
     } catch (e) {
-      print('deletePad error: $e');
+      log('deletePad error: $e');
       return false;
     }
   }

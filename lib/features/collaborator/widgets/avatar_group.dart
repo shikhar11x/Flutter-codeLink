@@ -18,18 +18,21 @@ class AvatarGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visible = collaborators.take(4).toList();
-    final extra   = collaborators.length - visible.length;
-    final width   = (visible.length + (extra > 0 ? 1 : 0)) * (size - overlap) + overlap;
+    final extra = collaborators.length - visible.length;
+    final width =
+        (visible.length + (extra > 0 ? 1 : 0)) * (size - overlap) + overlap;
 
     return SizedBox(
       width: width,
       height: size,
       child: Stack(
         children: [
-          ...visible.asMap().entries.map((e) => Positioned(
-            left: e.key * (size - overlap),
-            child: AvatarCircle(collaborator: e.value, size: size),
-          )),
+          ...visible.asMap().entries.map(
+            (e) => Positioned(
+              left: e.key * (size - overlap),
+              child: AvatarCircle(collaborator: e.value, size: size),
+            ),
+          ),
           if (extra > 0)
             Positioned(
               left: visible.length * (size - overlap),

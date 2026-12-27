@@ -31,14 +31,10 @@ class CodeLinkApp extends StatelessWidget {
             : null;
 
         if (slug != null && slug.isNotEmpty) {
-          return MaterialPageRoute(
-            builder: (_) => EditorScreen(padSlug: slug),
-          );
+          return MaterialPageRoute(builder: (_) => EditorScreen(padSlug: slug));
         }
 
-        return MaterialPageRoute(
-          builder: (_) => const HomeScreen(),
-        );
+        return MaterialPageRoute(builder: (_) => const HomeScreen());
       },
       initialRoute: Uri.base.path.isEmpty || Uri.base.path == '/'
           ? '/'

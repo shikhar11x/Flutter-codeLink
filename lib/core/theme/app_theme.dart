@@ -20,7 +20,10 @@ class AppTheme {
     ),
     dividerColor: AppColors.border,
     textTheme: const TextTheme(
-      displayLarge: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
+      displayLarge: TextStyle(
+        color: AppColors.textPrimary,
+        fontWeight: FontWeight.bold,
+      ),
       bodyMedium: TextStyle(color: AppColors.textSecondary),
     ),
   );
@@ -38,10 +41,7 @@ class AppTheme {
     fontWeight: FontWeight.w600,
   );
 
-  static const body = TextStyle(
-    color: AppColors.textSecondary,
-    fontSize: 14,
-  );
+  static const body = TextStyle(color: AppColors.textSecondary, fontSize: 14);
 
   static const mono = TextStyle(
     fontFamily: 'monospace',

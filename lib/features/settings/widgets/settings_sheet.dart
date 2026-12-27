@@ -59,9 +59,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Text(
           'Delete this pad?',
           style: TextStyle(color: Colors.white),
@@ -95,9 +93,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
           Navigator.pop(context);
           widget.onPadDeleted?.call();
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Failed to delete pad')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Failed to delete pad')));
         }
       }
     }
@@ -107,7 +105,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     return Switch(
       value: value,
       onChanged: onChanged,
-      activeColor: AppColors.green,
+      activeThumbColor: AppColors.green,
       activeTrackColor: AppColors.green.withValues(alpha: 0.2),
       inactiveThumbColor: AppColors.textMuted,
       inactiveTrackColor: AppColors.border,

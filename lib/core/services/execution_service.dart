@@ -20,11 +20,11 @@ class ExecutionService {
   ExecutionService._();
 
   static const _langMap = {
-    'Python':     'python',
+    'Python': 'python',
     'JavaScript': 'javascript',
-    'Java':       'java',
-    'C++':        'cpp',
-    'Dart':       'dart',
+    'Java': 'java',
+    'C++': 'cpp',
+    'Dart': 'dart',
   };
 
   static Future<ExecutionResult> execute({
@@ -37,11 +37,7 @@ class ExecutionService {
     try {
       final response = await ApiClient.instance.post(
         '/api/execute',
-        data: {
-          'language': lang,
-          'code': code,
-          'stdin': stdin,
-        },
+        data: {'language': lang, 'code': code, 'stdin': stdin},
       );
 
       final data = response.data;

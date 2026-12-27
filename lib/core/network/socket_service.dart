@@ -1,15 +1,15 @@
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../constants/app_constants.dart';
 
 class SocketService {
   SocketService._();
 
-  static IO.Socket? _socket;
+  static io.Socket? _socket;
 
-  static IO.Socket get socket {
-    _socket ??= IO.io(
+  static io.Socket get socket {
+    _socket ??= io.io(
       AppConstants.socketUrl,
-      IO.OptionBuilder()
+      io.OptionBuilder()
           .setTransports(['websocket'])
           .disableAutoConnect()
           .build(),

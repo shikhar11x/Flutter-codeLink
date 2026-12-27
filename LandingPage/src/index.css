@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, Menlo, monospace;
+  --color-ink: #09090b;
+  --color-panel: #0c0c10;
+  --color-raised: #121218;
+  --color-line: rgb(255 255 255 / 0.09);
+  --color-muted: #a1a1ae;
+  --color-faint: #80808d;
+  --color-violet: #8b7cff;
+  --color-azure: #3b9dff;
+  --color-mint: #7ee7a8;
+}
+
+html { scroll-behavior: smooth; color-scheme: dark; }
+body { margin: 0; background: var(--color-ink); color: #fff; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+section[id] { scroll-margin-top: 5rem; }
+:focus-visible { outline: 2px solid var(--color-azure); outline-offset: 3px; }
+::selection { background: rgb(139 124 255 / 0.35); }
+
+.aurora {
+  background:
+    radial-gradient(38% 45% at 32% 40%, rgb(139 124 255 / 0.22), transparent 70%),
+    radial-gradient(34% 42% at 70% 48%, rgb(59 157 255 / 0.17), transparent 70%);
+  animation: drift 18s ease-in-out infinite alternate;
+}
+@keyframes drift { to { transform: translate3d(4%, 3%, 0) scale(1.08); } }
+.caret { animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

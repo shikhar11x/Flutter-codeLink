@@ -121,10 +121,7 @@ class _AuthSheetState extends State<AuthSheet> {
             style: AppTheme.heading2,
           ),
           const SizedBox(height: 4),
-          Text(
-            'See your recent pads across devices',
-            style: AppTheme.body,
-          ),
+          Text('See your recent pads across devices', style: AppTheme.body),
           const SizedBox(height: 20),
 
           if (_isSignup) ...[

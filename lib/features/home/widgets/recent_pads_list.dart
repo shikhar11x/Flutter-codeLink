@@ -18,7 +18,7 @@ class RecentPadsList extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.white.withOpacity(0.08)),
+        border: Border.all(color: AppColors.white.withValues(alpha: 0.08)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -33,48 +33,52 @@ class RecentPadsList extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          ...pads.take(5).map((pad) => GestureDetector(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => EditorScreen(padSlug: pad['slug']),
-                    ),
-                  );
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.insert_drive_file_rounded,
-                        size: 13,
-                        color: AppColors.green,
+          ...pads
+              .take(5)
+              .map(
+                (pad) => GestureDetector(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => EditorScreen(padSlug: pad['slug']),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          pad['slug'],
-                          style: const TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 12,
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.insert_drive_file_rounded,
+                          size: 13,
+                          color: AppColors.green,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            pad['slug'],
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          pad['language'] ?? '',
+                          style: TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 10,
                             fontFamily: 'monospace',
                           ),
-                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      Text(
-                        pad['language'] ?? '',
-                        style: TextStyle(
-                          color: AppColors.textMuted,
-                          fontSize: 10,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              )),
+              ),
         ],
       ),
     );

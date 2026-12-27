@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/utils/slug_generator.dart';
 
 class LanguageBar extends StatefulWidget {
   final String selected;
@@ -25,11 +24,11 @@ class _LanguageBarState extends State<LanguageBar> {
   late TextEditingController _fileController;
 
   static const _defaultFiles = {
-    'Java':       'Main.java',
-    'Python':     'main.py',
+    'Java': 'Main.java',
+    'Python': 'main.py',
     'JavaScript': 'index.js',
-    'C++':        'main.cpp',
-    'Dart':       'main.dart',
+    'C++': 'main.cpp',
+    'Dart': 'main.dart',
   };
 
   String _fileName = 'Main.java';
@@ -126,9 +125,7 @@ class _LanguageBarState extends State<LanguageBar> {
           // Row 2: language chips scrollable
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _languageChips(),
-            ),
+            child: Row(children: _languageChips()),
           ),
         ],
       ),
@@ -154,49 +151,49 @@ class _LanguageBarState extends State<LanguageBar> {
         ),
         child: _editingFileName
             ? SizedBox(
-          width: 110,
-          child: TextField(
-            controller: _fileController,
-            autofocus: true,
-            onSubmitted: (_) => _stopEdit(),
-            onTapOutside: (_) => _stopEdit(),
-            style: const TextStyle(
-              color: AppColors.green,
-              fontSize: 11,
-              fontFamily: 'monospace',
-            ),
-            decoration: const InputDecoration(
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: EdgeInsets.zero,
-            ),
-          ),
-        )
+                width: 110,
+                child: TextField(
+                  controller: _fileController,
+                  autofocus: true,
+                  onSubmitted: (_) => _stopEdit(),
+                  onTapOutside: (_) => _stopEdit(),
+                  style: const TextStyle(
+                    color: AppColors.green,
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                  ),
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              )
             : Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.insert_drive_file_rounded,
-              size: 11,
-              color: AppColors.green.withValues(alpha: 0.8),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              _fileName,
-              style: const TextStyle(
-                color: AppColors.green,
-                fontSize: 11,
-                fontFamily: 'monospace',
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.insert_drive_file_rounded,
+                    size: 11,
+                    color: AppColors.green.withValues(alpha: 0.8),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    _fileName,
+                    style: const TextStyle(
+                      color: AppColors.green,
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.edit_rounded,
+                    size: 9,
+                    color: AppColors.textMuted.withValues(alpha: 0.6),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.edit_rounded,
-              size: 9,
-              color: AppColors.textMuted.withValues(alpha: 0.6),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -210,10 +207,7 @@ class _LanguageBarState extends State<LanguageBar> {
           onTap: () => widget.onChanged(lang),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 6,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
               color: isSelected
                   ? AppColors.white.withValues(alpha: 0.12)
@@ -228,13 +222,9 @@ class _LanguageBarState extends State<LanguageBar> {
             child: Text(
               lang,
               style: TextStyle(
-                color: isSelected
-                    ? AppColors.textPrimary
-                    : AppColors.textMuted,
+                color: isSelected ? AppColors.textPrimary : AppColors.textMuted,
                 fontSize: 12,
-                fontWeight: isSelected
-                    ? FontWeight.w600
-                    : FontWeight.normal,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
               ),
             ),
           ),

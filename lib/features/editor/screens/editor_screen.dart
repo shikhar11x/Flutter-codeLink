@@ -180,6 +180,10 @@ class _EditorScreenState extends State<EditorScreen> {
     setState(() {
       _isRunning = true;
       _output = '';
+      // Mobile: result dikhane ke liye panel khol do
+      if (MediaQuery.of(context).size.width < 600) {
+        _bottomPanelVisible = true;
+      }
     });
     final result = await ExecutionService.execute(
       language: _selectedLanguage,
@@ -341,9 +345,10 @@ class _EditorScreenState extends State<EditorScreen> {
                 color: AppColors.textSecondary,
               ),
             ),
+            const SizedBox(width: 8),
           ],
 
-          // ── Mobile: Permission badge + 3 dot menu ──
+          // ── Mobile: badge + 3 dot menu ──
           if (isMobile) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -424,68 +429,6 @@ class _EditorScreenState extends State<EditorScreen> {
               ],
             ),
           ],
-
-          // ── Run button — both ──
-          Container(
-            margin: const EdgeInsets.only(right: 8, top: 8, bottom: 8),
-            decoration: BoxDecoration(
-              color: _isRunning ? AppColors.surface : AppColors.whiteDim,
-              borderRadius: BorderRadius.circular(8),
-              border: _isRunning ? Border.all(color: AppColors.border) : null,
-              boxShadow: _isRunning
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: AppColors.white.withValues(alpha: 0.12),
-                        blurRadius: 12,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: _runCode,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      if (_isRunning)
-                        const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.5,
-                            color: AppColors.textSecondary,
-                          ),
-                        )
-                      else
-                        const Icon(
-                          Icons.play_arrow_rounded,
-                          color: Colors.black,
-                          size: 16,
-                        ),
-                      const SizedBox(width: 4),
-                      Text(
-                        _isRunning ? 'Running' : 'Run',
-                        style: TextStyle(
-                          color: _isRunning
-                              ? AppColors.textSecondary
-                              : Colors.black,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
       body: _isLoading
@@ -496,8 +439,31 @@ class _EditorScreenState extends State<EditorScreen> {
               ),
             )
           : isMobile
-          ? _buildMobileLayout()
-          : _buildDesktopLayout(),
+              ? _buildMobileLayout()
+              : _buildDesktopLayout(),
+    );
+  }
+
+  // ── Editor + floating Run button ──
+  Widget _buildEditorWithRun({required bool wrap, required bool lineNumbers}) {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: CodeEditorWidget(
+            controller: _codeController,
+            readOnly: _isReadOnly,
+            onChanged: _onCodeChanged,
+            fontSize: _fontSize,
+            showLineNumbers: lineNumbers,
+            wordWrap: wrap,
+          ),
+        ),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: _RunFab(isRunning: _isRunning, onTap: _runCode),
+        ),
+      ],
     );
   }
 
@@ -512,13 +478,9 @@ class _EditorScreenState extends State<EditorScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: CodeEditorWidget(
-                      controller: _codeController,
-                      readOnly: _isReadOnly,
-                      onChanged: _onCodeChanged,
-                      fontSize: _fontSize,
-                      showLineNumbers: _showLineNumbers,
-                      wordWrap: _wordWrap,
+                    child: _buildEditorWithRun(
+                      wrap: _wordWrap,
+                      lineNumbers: _showLineNumbers,
                     ),
                   ),
                   CollabPanel(
@@ -563,16 +525,9 @@ class _EditorScreenState extends State<EditorScreen> {
       children: [
         if (_isReadOnly) const ReadOnlyBanner(),
 
-        // Code editor
+        // Editor + floating Run
         Expanded(
-          child: CodeEditorWidget(
-            controller: _codeController,
-            readOnly: _isReadOnly,
-            onChanged: _onCodeChanged,
-            fontSize: _fontSize,
-            showLineNumbers: false,
-            wordWrap: true,
-          ),
+          child: _buildEditorWithRun(wrap: true, lineNumbers: false),
         ),
 
         // Bottom panel — animated
@@ -598,16 +553,16 @@ class _EditorScreenState extends State<EditorScreen> {
               : const SizedBox.shrink(),
         ),
 
-        // Language bar + toggle arrow
+        // Toggle arrow + language bar
         Container(
           color: AppColors.surface,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Toggle arrow
               GestureDetector(
-                onTap: () =>
-                    setState(() => _bottomPanelVisible = !_bottomPanelVisible),
+                onTap: () => setState(
+                  () => _bottomPanelVisible = !_bottomPanelVisible,
+                ),
                 child: Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -627,8 +582,6 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               ),
-
-              // Language bar
               LanguageBar(
                 selected: _selectedLanguage,
                 onChanged: _changeLanguage,
@@ -638,6 +591,77 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ── Floating Run button ──
+class _RunFab extends StatelessWidget {
+  final bool isRunning;
+  final VoidCallback onTap;
+
+  const _RunFab({required this.isRunning, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: isRunning ? AppColors.card : AppColors.whiteDim,
+        borderRadius: BorderRadius.circular(30),
+        border: isRunning ? Border.all(color: AppColors.border) : null,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.5),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+          if (!isRunning)
+            BoxShadow(
+              color: AppColors.white.withValues(alpha: 0.14),
+              blurRadius: 22,
+            ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(30),
+          onTap: isRunning ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isRunning)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.textSecondary,
+                    ),
+                  )
+                else
+                  const Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.black,
+                    size: 20,
+                  ),
+                const SizedBox(width: 6),
+                Text(
+                  isRunning ? 'Running' : 'Run',
+                  style: TextStyle(
+                    color: isRunning ? AppColors.textSecondary : Colors.black,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -686,7 +710,6 @@ class _MobilePanelTabsState extends State<_MobilePanelTabs> {
       ),
       child: Column(
         children: [
-          // Tab bar
           Row(
             children: [
               _TabBtn(
@@ -732,13 +755,13 @@ class _MobilePanelTabsState extends State<_MobilePanelTabs> {
               ),
             ],
           ),
-
           Container(height: 1, color: AppColors.border),
-
-          // Content
           Expanded(
             child: _tab == 0
-                ? _OutputTab(output: widget.output, isRunning: widget.isRunning)
+                ? _OutputTab(
+                    output: widget.output,
+                    isRunning: widget.isRunning,
+                  )
                 : _CollabTab(
                     collaborators: widget.collaborators,
                     isOwner: widget.isOwner,
@@ -898,7 +921,9 @@ class _CollabTab extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Colors.orange.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.orange.withValues(alpha: 0.2)),
+                border: Border.all(
+                  color: Colors.orange.withValues(alpha: 0.2),
+                ),
               ),
               child: Row(
                 children: [
@@ -940,7 +965,9 @@ class _CollabTab extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isReadOnly ? Icons.lock_rounded : Icons.lock_open_rounded,
+                      isReadOnly
+                          ? Icons.lock_rounded
+                          : Icons.lock_open_rounded,
                       size: 13,
                       color: isReadOnly ? Colors.orange : AppColors.textMuted,
                     ),
@@ -948,7 +975,8 @@ class _CollabTab extends StatelessWidget {
                     Text(
                       isReadOnly ? 'Locked' : 'Lock pad',
                       style: TextStyle(
-                        color: isReadOnly ? Colors.orange : AppColors.textMuted,
+                        color:
+                            isReadOnly ? Colors.orange : AppColors.textMuted,
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                       ),

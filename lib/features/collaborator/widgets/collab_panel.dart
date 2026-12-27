@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/ui.dart';
+import '../../../core/widgets/app_button.dart';
 import '../models/collaborator_model.dart';
 
 class CollabPanel extends StatefulWidget {
   final List<Collaborator> collaborators;
   final String output;
   final bool isRunning;
-  final String language;
   final bool isOwner;
   final bool isReadOnly;
   final bool isLocked;
@@ -20,7 +21,6 @@ class CollabPanel extends StatefulWidget {
     required this.collaborators,
     this.output = '',
     this.isRunning = false,
-    required this.language,
     this.isOwner = false,
     this.isReadOnly = false,
     this.isLocked = false,
@@ -34,237 +34,86 @@ class CollabPanel extends StatefulWidget {
 }
 
 class _CollabPanelState extends State<CollabPanel> {
-  double _width = 180;
-  static const double _minWidth = 120;
-  static const double _maxWidth = 380;
+  double _width = 240;
+  static const double _minW = 200;
+  static const double _maxW = 440;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        // ── Drag handle ──
+        // Drag handle
         GestureDetector(
-          onHorizontalDragUpdate: (details) {
-            setState(() {
-              _width = (_width - details.delta.dx).clamp(_minWidth, _maxWidth);
-            });
-          },
-          child: MouseRegion(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragUpdate: (d) => setState(() {
+            _width = (_width - d.delta.dx).clamp(_minW, _maxW).toDouble();
+          }),
+          child: const MouseRegion(
             cursor: SystemMouseCursors.resizeColumn,
             child: SizedBox(
               width: 8,
               child: Center(
-                child: Container(
-                  width: 2,
-                  color: AppColors.white.withValues(alpha: 0.08),
+                child: SizedBox(
+                  width: 1,
+                  height: double.infinity,
+                  child: ColoredBox(color: AppColors.border),
                 ),
               ),
             ),
           ),
         ),
 
-        // ── Panel ──
         SizedBox(
           width: _width,
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              border: Border(
-                left: BorderSide(
-                  color: AppColors.white.withValues(alpha: 0.05),
-                ),
-              ),
-            ),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(color: AppColors.surface),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _SectionHeader(dot: true, dotActive: true, label: 'Live'),
-
+                _PanelHeader(
+                  label: 'Collaborators',
+                  count: widget.collaborators.length,
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 200),
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    children: [
+                      for (final c in widget.collaborators)
+                        CollaboratorTile(collaborator: c),
+                    ],
+                  ),
+                ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-                  child: Text(
-                    'COLLABORATORS',
-                    style: AppTheme.label.copyWith(
-                      fontSize: 9,
-                      letterSpacing: 0.7,
-                    ),
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                  child: LockControl(
+                    isOwner: widget.isOwner,
+                    isReadOnly: widget.isReadOnly,
+                    isLocked: widget.isLocked,
+                    lockedBy: widget.lockedBy,
+                    onToggle: widget.onLockToggle,
                   ),
                 ),
                 const SizedBox(height: 6),
-
-                ...widget.collaborators.asMap().entries.map(
-                  (e) => _CollabRow(collaborator: e.value, index: e.key),
+                Container(height: 1, color: AppColors.border),
+                _PanelHeader(
+                  label: widget.isRunning ? 'Running…' : 'Output',
+                  active: widget.isRunning,
                 ),
-
-                // ── Lock status ──
-                if (widget.isLocked && !widget.isOwner) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 10),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: Colors.orange.withValues(alpha: 0.2),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.lock_rounded,
-                          size: 10,
-                          color: Colors.orange,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            'Locked by ${widget.lockedBy}',
-                            style: const TextStyle(
-                              color: Colors.orange,
-                              fontSize: 9,
-                              fontFamily: 'monospace',
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                // ── Owner lock button ──
-                if (widget.isOwner) ...[
-                  const SizedBox(height: 8),
-                  GestureDetector(
-                    onTap: widget.onLockToggle,
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 10),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: widget.isReadOnly
-                            ? Colors.orange.withValues(alpha: 0.08)
-                            : AppColors.card,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: widget.isReadOnly
-                              ? Colors.orange.withValues(alpha: 0.3)
-                              : AppColors.border,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            widget.isReadOnly
-                                ? Icons.lock_rounded
-                                : Icons.lock_open_rounded,
-                            size: 10,
-                            color: widget.isReadOnly
-                                ? Colors.orange
-                                : AppColors.textMuted,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            widget.isReadOnly ? 'Locked' : 'Lock pad',
-                            style: TextStyle(
-                              color: widget.isReadOnly
-                                  ? Colors.orange
-                                  : AppColors.textMuted,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Container(
-                    height: 1,
-                    color: AppColors.white.withValues(alpha: 0.04),
-                  ),
-                ),
-
-                _SectionHeader(
-                  dot: true,
-                  dotActive: widget.isRunning,
-                  label: widget.isRunning ? 'Running...' : 'Output',
-                ),
-
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-                    child: widget.output.isEmpty
-                        ? Text(
-                            'Run your code\nto see output.',
-                            style: AppTheme.label.copyWith(
-                              fontSize: 10,
-                              height: 1.6,
-                              letterSpacing: 0,
-                            ),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _OutputLine(text: 'running...', muted: true),
-                              _OutputLine(text: widget.output, success: true),
-                              _OutputLine(text: 'exit code 0', muted: true),
-                              const SizedBox(height: 8),
-                              _ResultCard(language: widget.language),
-                            ],
-                          ),
+                  child: OutputView(
+                    output: widget.output,
+                    isRunning: widget.isRunning,
                   ),
                 ),
-
-                // ── New Pad button ──
                 Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: GestureDetector(
+                  padding: const EdgeInsets.all(12),
+                  child: AppButton(
+                    label: 'New Pad',
+                    icon: Icons.add_rounded,
+                    expand: true,
                     onTap: widget.onNewPad,
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.whiteDim,
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.white.withValues(alpha: 0.08),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.add_rounded,
-                            color: Colors.black,
-                            size: 13,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'New Pad',
-                            style: TextStyle(
-                              color: Colors.black,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              fontFamily: 'monospace',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
               ],
@@ -276,146 +125,112 @@ class _CollabPanelState extends State<CollabPanel> {
   }
 }
 
-class _SectionHeader extends StatelessWidget {
-  final bool dot;
-  final bool dotActive;
+class _PanelHeader extends StatelessWidget {
   final String label;
+  final int? count;
+  final bool active;
 
-  const _SectionHeader({
-    required this.dot,
-    required this.dotActive,
-    required this.label,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: AppColors.white.withValues(alpha: 0.04)),
-        ),
-      ),
-      child: Row(
-        children: [
-          if (dot)
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: dotActive ? AppColors.green : AppColors.textMuted,
-                shape: BoxShape.circle,
-                boxShadow: dotActive
-                    ? [
-                        BoxShadow(
-                          color: AppColors.green.withValues(alpha: 0.6),
-                          blurRadius: 5,
-                        ),
-                      ]
-                    : null,
-              ),
-            ),
-          if (dot) const SizedBox(width: 6),
-          Text(
-            label.toUpperCase(),
-            style: AppTheme.label.copyWith(fontSize: 9, letterSpacing: 0.7),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CollabRow extends StatefulWidget {
-  final Collaborator collaborator;
-  final int index;
-
-  const _CollabRow({required this.collaborator, required this.index});
-
-  @override
-  State<_CollabRow> createState() => _CollabRowState();
-}
-
-class _CollabRowState extends State<_CollabRow>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double> _anim;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..repeat(reverse: true);
-    _anim = Tween(
-      begin: 0.0,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
-    Future.delayed(Duration(milliseconds: widget.index * 300), () {
-      if (mounted) _ctrl.forward();
-    });
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
+  const _PanelHeader({required this.label, this.count, this.active = false});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+      child: Row(
+        children: [
+          if (active) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: AppColors.green,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.green.withValues(alpha: 0.6),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              color: AppColors.textMuted,
+              fontSize: Ui.fsXs,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.9,
+            ),
+          ),
+          const Spacer(),
+          if (count != null)
+            Text(
+              '$count',
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: Ui.fsXs,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Desktop panel aur mobile panel dono yahi use karte hain.
+class CollaboratorTile extends StatelessWidget {
+  final Collaborator collaborator;
+
+  const CollaboratorTile({super.key, required this.collaborator});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = collaborator;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
           Container(
-            width: 18,
-            height: 18,
-            decoration: BoxDecoration(
-              color: widget.collaborator.color,
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(
-                widget.collaborator.initials,
-                style: TextStyle(
-                  fontSize: 7,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black.withValues(alpha: 0.7),
-                ),
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.color, shape: BoxShape.circle),
+            child: Text(
+              c.initials,
+              style: const TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+                color: Colors.black87,
               ),
             ),
           ),
-          const SizedBox(width: 7),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              widget.collaborator.name,
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 10,
-              ),
+              c.name,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: Ui.fsMd,
+              ),
             ),
           ),
-          AnimatedBuilder(
-            animation: _anim,
-            builder: (_, _) => Opacity(
-              opacity: _anim.value,
-              child: Container(
-                width: 2,
-                height: 11,
-                decoration: BoxDecoration(
-                  color: widget.collaborator.color,
-                  borderRadius: BorderRadius.circular(1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: widget.collaborator.color.withValues(alpha: 0.5),
-                      blurRadius: 4,
-                    ),
-                  ],
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: c.color,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: c.color.withValues(alpha: 0.6),
+                  blurRadius: 6,
                 ),
-              ),
+              ],
             ),
           ),
         ],
@@ -424,102 +239,86 @@ class _CollabRowState extends State<_CollabRow>
   }
 }
 
-class _OutputLine extends StatelessWidget {
-  final String text;
-  final bool muted;
-  final bool success;
+class LockControl extends StatelessWidget {
+  final bool isOwner;
+  final bool isReadOnly;
+  final bool isLocked;
+  final String lockedBy;
+  final VoidCallback? onToggle;
 
-  const _OutputLine({
-    required this.text,
-    this.muted = false,
-    this.success = false,
+  const LockControl({
+    super.key,
+    required this.isOwner,
+    required this.isReadOnly,
+    required this.isLocked,
+    required this.lockedBy,
+    this.onToggle,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '› ',
-          style: TextStyle(
-            fontFamily: 'monospace',
-            fontSize: 10,
-            color: AppColors.white.withValues(alpha: 0.15),
-          ),
+    if (isOwner) {
+      return AppButton(
+        label: isReadOnly ? 'Unlock pad' : 'Lock pad',
+        icon: isReadOnly ? Icons.lock_rounded : Icons.lock_open_rounded,
+        style: AppButtonStyle.secondary,
+        compact: true,
+        expand: true,
+        onTap: onToggle,
+      );
+    }
+    if (isLocked) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.orange.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(Ui.rMd),
+          border: Border.all(color: Colors.orange.withValues(alpha: 0.25)),
         ),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 10,
-              height: 1.7,
-              color: success
-                  ? AppColors.green
-                  : muted
-                  ? AppColors.textMuted
-                  : AppColors.textPrimary,
+        child: Row(
+          children: [
+            const Icon(Icons.lock_rounded, size: 13, color: Colors.orange),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Locked by $lockedBy',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.orange, fontSize: Ui.fsSm),
+              ),
             ),
-          ),
+          ],
         ),
-      ],
-    );
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 
-class _ResultCard extends StatelessWidget {
-  final String language;
-  const _ResultCard({required this.language});
+class OutputView extends StatelessWidget {
+  final String output;
+  final bool isRunning;
+
+  const OutputView({super.key, required this.output, required this.isRunning});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: AppColors.green.withValues(alpha: 0.05),
-        border: Border.all(color: AppColors.green.withValues(alpha: 0.1)),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Column(
-        children: [
-          _ResRow(label: 'Status', value: '✓ OK', valueColor: AppColors.green),
-          const SizedBox(height: 3),
-          _ResRow(label: 'Time', value: '0.08s'),
-          const SizedBox(height: 3),
-          _ResRow(label: 'Memory', value: '8.4 MB'),
-        ],
-      ),
-    );
-  }
-}
+    final empty = output.isEmpty;
+    final text = empty
+        ? (isRunning ? 'Running…' : 'Run your code to see the output here.')
+        : output;
 
-class _ResRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color? valueColor;
-
-  const _ResRow({required this.label, required this.value, this.valueColor});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(color: AppColors.textMuted, fontSize: 9),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+      child: SelectableText(
+        text,
+        style: GoogleFonts.jetBrainsMono(
+          fontSize: 12,
+          height: 1.6,
+          color: empty ? AppColors.textMuted : AppColors.textPrimary,
         ),
-        Text(
-          value,
-          style: TextStyle(
-            color: valueColor ?? AppColors.textSecondary,
-            fontSize: 9,
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

@@ -1,15 +1,15 @@
-import 'package:socket_io_client/socket_io_client.dart' as io;
+import 'package:socket_io_client/socket_io_client.dart' as IO;
 import '../constants/app_constants.dart';
 
 class SocketService {
   SocketService._();
 
-  static io.Socket? _socket;
+  static IO.Socket? _socket;
 
-  static io.Socket get socket {
-    _socket ??= io.io(
+  static IO.Socket get socket {
+    _socket ??= IO.io(
       AppConstants.socketUrl,
-      io.OptionBuilder()
+      IO.OptionBuilder()
           .setTransports(['websocket'])
           .disableAutoConnect()
           .build(),
@@ -25,21 +25,7 @@ class SocketService {
     socket.disconnect();
   }
 
-  static void sendPadLock(String slug, bool locked, String lockedBy) {
-    socket.emit('pad_lock', {
-      'slug': slug,
-      'locked': locked,
-      'lockedBy': lockedBy,
-    });
-  }
-
-  static void onPadLocked(Function(bool, String) callback) {
-    socket.on(
-      'pad_locked',
-      (data) => callback(data['locked'] as bool, data['lockedBy'] as String),
-    );
-  }
-
+  // ── Emit ──
   static void joinPad(String slug, String userName, String color) {
     socket.emit('join_pad', {
       'slug': slug,
@@ -60,6 +46,15 @@ class SocketService {
     socket.emit('language_change', {'slug': slug, 'language': language});
   }
 
+  static void sendPadLock(String slug, bool locked, String lockedBy) {
+    socket.emit('pad_lock', {
+      'slug': slug,
+      'locked': locked,
+      'lockedBy': lockedBy,
+    });
+  }
+
+  // ── Listen ──
   static void onCodeUpdate(Function(String) callback) {
     socket.on('code_update', (data) => callback(data['content']));
   }
@@ -76,10 +71,25 @@ class SocketService {
     socket.on('language_update', (data) => callback(data['language']));
   }
 
+  static void onCursorUpdate(Function(Map<String, dynamic>) callback) {
+    socket.on('cursor_update', (data) {
+      callback(Map<String, dynamic>.from(data as Map));
+    });
+  }
+
+  static void onPadLocked(Function(bool, String) callback) {
+    socket.on(
+      'pad_locked',
+      (data) => callback(data['locked'] as bool, data['lockedBy'] as String),
+    );
+  }
+
   static void offAll() {
     socket.off('code_update');
     socket.off('users_update');
     socket.off('pad_init');
     socket.off('language_update');
+    socket.off('cursor_update');
+    socket.off('pad_locked');
   }
 }

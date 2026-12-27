@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_code_editor/flutter_code_editor.dart';
 import 'package:highlight/languages/python.dart';
@@ -10,7 +13,9 @@ import '../../../core/network/socket_service.dart';
 import '../../../core/services/pad_service.dart';
 import '../../../core/services/execution_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/theme/ui.dart';
 import '../../../core/utils/slug_generator.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../collaborator/models/collaborator_model.dart';
 import '../../collaborator/widgets/avatar_group.dart';
 import '../../collaborator/widgets/collab_panel.dart';
@@ -19,7 +24,10 @@ import '../../share/widgets/share_drawer.dart';
 import '../../settings/widgets/settings_sheet.dart';
 import '../widgets/language_bar.dart';
 import '../widgets/code_editor_widget.dart';
+import '../widgets/editor_status_bar.dart';
+import '../widgets/mobile_panel.dart';
 import '../widgets/readonly_banner.dart';
+import '../widgets/remote_cursors_layer.dart';
 import '../widgets/pad_title.dart';
 
 class EditorScreen extends StatefulWidget {
@@ -32,23 +40,46 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
+  static const _palette = [
+    '#7EB8F7',
+    '#C792EA',
+    '#7EE8A2',
+    '#FFB86C',
+    '#FF79C6',
+    '#8BE9FD',
+    '#F1FA8C',
+    '#FF8A80',
+  ];
+
+  late final String _myColor = _palette[Random().nextInt(_palette.length)];
+  late final String _myName = AuthService.isLoggedIn
+      ? (AuthService.user?['name'] ?? 'Anonymous').toString()
+      : 'Guest ${1000 + Random().nextInt(9000)}';
+
   String _selectedLanguage = 'Java';
   UserRole _currentRole = UserRole.owner;
   bool _showLineNumbers = true;
   bool _wordWrap = false;
+  bool _prefsInit = false;
   int _fontSize = 14;
   bool _isReadOnly = false;
   bool _isLoading = true;
   bool _isConnected = false;
   String _output = '';
   bool _isRunning = false;
-  String _padTitle = '';
   String _fileName = 'Main.java';
   bool _isLocked = false;
   String _lockedBy = '';
   bool _bottomPanelVisible = false;
   late CodeController _codeController;
   DateTime? _lastEmit;
+
+  // Cursor tracking
+  final ValueNotifier<(int, int)> _cursorPos = ValueNotifier((1, 1));
+  final Map<String, RemoteCursor> _cursorMap = {};
+  final ValueNotifier<List<RemoteCursor>> _cursors = ValueNotifier([]);
+  Timer? _cursorTimer;
+  (int, int)? _pendingCursor;
 
   List<Collaborator> _collaborators = [
     Collaborator(id: '1', name: 'You', color: const Color(0xFFD0D8FF)),
@@ -57,20 +88,98 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
-    _padTitle = widget.padSlug;
-    _codeController = CodeController(text: '', language: java);
+    _codeController = _makeController('', _selectedLanguage);
     _initPad();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_prefsInit) {
+      _prefsInit = true;
+      // Phone pe line numbers default off (space bachane ke liye)
+      _showLineNumbers = !Ui.isMobile(context);
+    }
+  }
+
+  // ── Controller helpers ──
+  CodeController _makeController(String text, String lang) {
+    final c = CodeController(
+      text: text,
+      language: switch (lang) {
+        'Java' => java,
+        'Python' => python,
+        'JavaScript' => javascript,
+        'C++' => cpp,
+        _ => dart,
+      },
+    );
+    c.addListener(_onSelectionChanged);
+    return c;
+  }
+
+  void _replaceController(String text, String lang) {
+    _codeController.removeListener(_onSelectionChanged);
+    _codeController = _makeController(text, lang);
+  }
+
+  void _onSelectionChanged() {
+    final sel = _codeController.selection;
+    if (!sel.isValid) return;
+
+    final text = _codeController.text;
+    final offset = sel.baseOffset.clamp(0, text.length).toInt();
+
+    var line = 0;
+    for (var i = 0; i < offset; i++) {
+      if (text.codeUnitAt(i) == 10) line++;
+    }
+    final lineStart = offset == 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1;
+    final col = offset - lineStart;
+
+    _cursorPos.value = (line + 1, col + 1);
+    _pendingCursor = (line, col);
+
+    // Throttle: max ~14 updates/sec
+    if (_cursorTimer?.isActive ?? false) return;
+    _cursorTimer = Timer(const Duration(milliseconds: 70), () {
+      final p = _pendingCursor;
+      if (p != null) {
+        SocketService.sendCursorMove(widget.padSlug, p.$1, p.$2);
+      }
+    });
+  }
+
+  /// Koi join/leave kare toh apna caret dobara bhejo,
+  /// taaki naye user ko turant dikh jaye.
+  void _sendCursorNow() {
+    final p = _cursorPos.value;
+    SocketService.sendCursorMove(widget.padSlug, p.$1 - 1, p.$2 - 1);
+  }
+
+  static Color _parseColor(dynamic v) {
+    try {
+      final hex = v.toString().replaceFirst('#', '').padLeft(6, '0');
+      return Color(int.parse('FF$hex', radix: 16));
+    } catch (_) {
+      return const Color(0xFFD0D8FF);
+    }
+  }
+
+  void _publishCursors() {
+    _cursors.value = List.unmodifiable(_cursorMap.values);
+  }
+
+  // ── Init ──
   Future<void> _initPad() async {
     var pad = await PadService.getPad(widget.padSlug);
     pad ??= await PadService.createPad(slug: widget.padSlug);
 
     if (pad != null && mounted) {
       setState(() {
-        _codeController = CodeController(
-          text: pad!['content'] ?? '',
-          language: java,
+        _replaceController(
+          (pad!['content'] ?? '').toString(),
+          _selectedLanguage,
         );
         _isLoading = false;
       });
@@ -83,19 +192,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _connectSocket() {
     SocketService.connect();
-
-    final userName = AuthService.isLoggedIn
-        ? (AuthService.user?['name'] ?? 'Anonymous')
-        : 'Anonymous';
-
-    SocketService.joinPad(widget.padSlug, userName, '#D0D8FF');
+    SocketService.joinPad(widget.padSlug, _myName, _myColor);
 
     SocketService.onPadInit((data) {
       if (mounted) {
         setState(() {
-          _codeController = CodeController(
-            text: data['content'] ?? '',
-            language: java,
+          _replaceController(
+            (data['content'] ?? '').toString(),
+            _selectedLanguage,
           );
         });
       }
@@ -103,32 +207,45 @@ class _EditorScreenState extends State<EditorScreen> {
 
     SocketService.onCodeUpdate((content) {
       if (mounted && content != _codeController.text) {
-        final selection = _codeController.selection;
+        final oldOffset = _codeController.selection.baseOffset;
         _codeController.text = content;
-        _codeController.selection = selection;
+        _codeController.selection = TextSelection.collapsed(
+          offset: oldOffset.clamp(0, content.length).toInt(),
+        );
       }
     });
 
     SocketService.onUsersUpdate((users) {
-      if (mounted) {
-        setState(() {
-          _isConnected = true;
-          _collaborators = users.map<Collaborator>((u) {
-            Color color = const Color(0xFFD0D8FF);
-            try {
-              final hex = (u['color'] as String)
-                  .replaceFirst('#', '')
-                  .padLeft(6, '0');
-              color = Color(int.parse('FF$hex', radix: 16));
-            } catch (_) {}
-            return Collaborator(
-              id: u['id'].toString(),
-              name: u['name'].toString(),
-              color: color,
-            );
-          }).toList();
-        });
-      }
+      if (!mounted) return;
+      final ids = users.map((u) => u['id'].toString()).toSet();
+      _cursorMap.removeWhere((id, _) => !ids.contains(id));
+      _publishCursors();
+
+      setState(() {
+        _isConnected = true;
+        _collaborators = users.map<Collaborator>((u) {
+          return Collaborator(
+            id: u['id'].toString(),
+            name: u['name'].toString(),
+            color: _parseColor(u['color']),
+          );
+        }).toList();
+      });
+
+      _sendCursorNow();
+    });
+
+    SocketService.onCursorUpdate((d) {
+      if (!mounted) return;
+      final id = d['userId'].toString();
+      _cursorMap[id] = RemoteCursor(
+        id: id,
+        name: (d['name'] ?? 'Anonymous').toString(),
+        color: _parseColor(d['color']),
+        line: (d['line'] as num?)?.toInt() ?? 0,
+        column: (d['column'] as num?)?.toInt() ?? 0,
+      );
+      _publishCursors();
     });
 
     SocketService.onLanguageUpdate((lang) {
@@ -148,6 +265,7 @@ class _EditorScreenState extends State<EditorScreen> {
     });
   }
 
+  // ── Actions ──
   void _onCodeChanged(String content) {
     final now = DateTime.now();
     _lastEmit = now;
@@ -161,16 +279,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _changeLanguage(String lang, {bool emit = true}) {
     setState(() {
       _selectedLanguage = lang;
-      _codeController = CodeController(
-        text: _codeController.text,
-        language: switch (lang) {
-          'Java' => java,
-          'Python' => python,
-          'JavaScript' => javascript,
-          'C++' => cpp,
-          _ => dart,
-        },
-      );
+      _replaceController(_codeController.text, lang);
     });
     if (emit) SocketService.sendLanguageChange(widget.padSlug, lang);
   }
@@ -180,10 +289,7 @@ class _EditorScreenState extends State<EditorScreen> {
     setState(() {
       _isRunning = true;
       _output = '';
-      // Mobile: result dikhane ke liye panel khol do
-      if (MediaQuery.of(context).size.width < 600) {
-        _bottomPanelVisible = true;
-      }
+      if (Ui.isMobile(context)) _bottomPanelVisible = true;
     });
     final result = await ExecutionService.execute(
       language: _selectedLanguage,
@@ -198,16 +304,13 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _handleLockToggle() {
-    final userName = AuthService.isLoggedIn
-        ? (AuthService.user?['name'] ?? 'Owner')
-        : 'Owner';
     final newLocked = !_isReadOnly;
     setState(() {
       _isReadOnly = newLocked;
       _isLocked = newLocked;
-      _lockedBy = userName;
+      _lockedBy = _myName;
     });
-    SocketService.sendPadLock(widget.padSlug, newLocked, userName);
+    SocketService.sendPadLock(widget.padSlug, newLocked, _myName);
   }
 
   void _openNewPad() {
@@ -253,199 +356,193 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   void dispose() {
+    _cursorTimer?.cancel();
     SocketService.offAll();
+    _codeController.removeListener(_onSelectionChanged);
     _codeController.dispose();
+    _cursorPos.dispose();
+    _cursors.dispose();
     super.dispose();
   }
 
+  // ── Build ──
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 600;
+    final isMobile = Ui.isMobile(context);
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: AppColors.border),
-        ),
-        title: Row(
-          children: [
-            if (!isMobile) ...[
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: AppColors.white.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: AppColors.border),
+      appBar: _buildAppBar(isMobile),
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        switchInCurve: Curves.easeOut,
+        child: _isLoading
+            ? const Center(
+                key: ValueKey('loading'),
+                child: CircularProgressIndicator(
+                  color: Color(0xFF00FF94),
+                  strokeWidth: 2,
                 ),
-                child: const Icon(
-                  Icons.link_rounded,
-                  color: AppColors.white,
-                  size: 14,
-                ),
+              )
+            : KeyedSubtree(
+                key: const ValueKey('content'),
+                child: isMobile ? _buildMobileLayout() : _buildDesktopLayout(),
               ),
-              const SizedBox(width: 8),
-            ],
-            Expanded(
-              child: PadTitle(
-                padSlug: widget.padSlug,
-                onTitleChanged: (title) {
-                  setState(() => _padTitle = title);
-                },
-              ),
-            ),
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: _isConnected ? const Color(0xFF00FF94) : Colors.orange,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color:
-                        (_isConnected ? const Color(0xFF00FF94) : Colors.orange)
-                            .withValues(alpha: 0.5),
-                    blurRadius: 6,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 4),
-          ],
-        ),
-        actions: [
-          // ── Desktop actions ──
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(bool isMobile) {
+    return AppBar(
+      backgroundColor: AppColors.surface,
+      elevation: 0,
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(height: 1, color: AppColors.border),
+      ),
+      title: Row(
+        children: [
           if (!isMobile) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: AvatarGroup(collaborators: _collaborators, size: 28),
-            ),
-            const SizedBox(width: 6),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: PermissionBadge(role: _currentRole),
-            ),
-            const SizedBox(width: 2),
-            IconButton(
-              onPressed: _showShareDrawer,
-              icon: const Icon(
-                Icons.share_rounded,
-                size: 18,
-                color: AppColors.textSecondary,
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppColors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: AppColors.border),
               ),
-            ),
-            IconButton(
-              onPressed: _showSettingsSheet,
-              icon: const Icon(
-                Icons.tune_rounded,
-                size: 18,
-                color: AppColors.textSecondary,
+              child: const Icon(
+                Icons.link_rounded,
+                color: AppColors.white,
+                size: 14,
               ),
             ),
             const SizedBox(width: 8),
           ],
-
-          // ── Mobile: badge + 3 dot menu ──
-          if (isMobile) ...[
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: PermissionBadge(role: _currentRole),
+          Expanded(
+            child: PadTitle(
+              padSlug: widget.padSlug,
+              onTitleChanged: (_) {},
             ),
-            PopupMenuButton(
-              icon: const Icon(
-                Icons.more_vert_rounded,
-                color: AppColors.textSecondary,
-                size: 20,
-              ),
-              color: AppColors.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: AppColors.border),
-              ),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  onTap: _showShareDrawer,
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.share_rounded,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        'Share',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  onTap: _showSettingsSheet,
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.tune_rounded,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        'Settings',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  onTap: _openNewPad,
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.add_rounded,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        'New Pad',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
+          ),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: _isConnected ? const Color(0xFF00FF94) : Colors.orange,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color:
+                      (_isConnected ? const Color(0xFF00FF94) : Colors.orange)
+                          .withValues(alpha: 0.5),
+                  blurRadius: 6,
                 ),
               ],
             ),
-          ],
+          ),
+          const SizedBox(width: 4),
         ],
       ),
-      body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(
-                color: Color(0xFF00FF94),
-                strokeWidth: 2,
-              ),
-            )
-          : isMobile
-              ? _buildMobileLayout()
-              : _buildDesktopLayout(),
+      actions: [
+        if (!isMobile) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: AvatarGroup(collaborators: _collaborators, size: 28),
+          ),
+          const SizedBox(width: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: PermissionBadge(role: _currentRole),
+          ),
+          const SizedBox(width: 2),
+          IconButton(
+            onPressed: _showShareDrawer,
+            icon: const Icon(
+              Icons.share_rounded,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          IconButton(
+            onPressed: _showSettingsSheet,
+            icon: const Icon(
+              Icons.tune_rounded,
+              size: 18,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        if (isMobile) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: PermissionBadge(role: _currentRole),
+          ),
+          PopupMenuButton(
+            icon: const Icon(
+              Icons.more_vert_rounded,
+              color: AppColors.textSecondary,
+              size: 20,
+            ),
+            color: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Ui.rMd),
+              side: const BorderSide(color: AppColors.border),
+            ),
+            itemBuilder: (_) => [
+              _menuItem(Icons.share_rounded, 'Share', _showShareDrawer),
+              _menuItem(Icons.tune_rounded, 'Settings', _showSettingsSheet),
+              _menuItem(Icons.add_rounded, 'New Pad', _openNewPad),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
-  // ── Editor + floating Run button ──
-  Widget _buildEditorWithRun({required bool wrap, required bool lineNumbers}) {
+  PopupMenuItem _menuItem(IconData icon, String label, VoidCallback onTap) {
+    return PopupMenuItem(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: AppColors.textSecondary),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: Ui.fsMd,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusBar({required bool compact}) {
+    return EditorStatusBar(
+      cursor: _cursorPos,
+      isConnected: _isConnected,
+      online: _collaborators.length,
+      language: _selectedLanguage,
+      isReadOnly: _isReadOnly,
+      compact: compact,
+    );
+  }
+
+  Widget _runButton({required bool compact}) {
+    return AppButton(
+      label: _isRunning ? 'Running' : 'Run',
+      icon: Icons.play_arrow_rounded,
+      loading: _isRunning,
+      compact: compact,
+      glow: true,
+      onTap: _runCode,
+    );
+  }
+
+  // ── Editor + (dock ya floating Run) ──
+  Widget _buildEditor({required bool dock}) {
     return Stack(
       children: [
         Positioned.fill(
@@ -454,125 +551,120 @@ class _EditorScreenState extends State<EditorScreen> {
             readOnly: _isReadOnly,
             onChanged: _onCodeChanged,
             fontSize: _fontSize,
-            showLineNumbers: lineNumbers,
-            wordWrap: wrap,
+            showLineNumbers: _showLineNumbers,
+            wordWrap: _wordWrap,
+            remoteCursors: _cursors,
           ),
         ),
-        Positioned(
-          right: 16,
-          bottom: 16,
-          child: _RunFab(isRunning: _isRunning, onTap: _runCode),
-        ),
-      ],
-    );
-  }
-
-  // ── Desktop Layout ──
-  Widget _buildDesktopLayout() {
-    return Stack(
-      children: [
-        Column(
-          children: [
-            if (_isReadOnly) const ReadOnlyBanner(),
-            Expanded(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildEditorWithRun(
-                      wrap: _wordWrap,
-                      lineNumbers: _showLineNumbers,
-                    ),
-                  ),
-                  CollabPanel(
-                    collaborators: _collaborators,
-                    output: _output,
-                    isRunning: _isRunning,
-                    language: _selectedLanguage,
-                    isOwner: _currentRole == UserRole.owner,
-                    isReadOnly: _isReadOnly,
-                    isLocked: _isLocked,
-                    lockedBy: _lockedBy,
-                    onLockToggle: _currentRole == UserRole.owner
-                        ? _handleLockToggle
-                        : null,
-                    onNewPad: _openNewPad,
+        if (dock)
+          // Tablet/desktop: language + file + Run ek hi dock mein
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 14,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: LanguageBar(
+                  selected: _selectedLanguage,
+                  onChanged: _changeLanguage,
+                  onFileNameChanged: (n) => setState(() => _fileName = n),
+                  trailing: _runButton(compact: true),
+                ),
+              ),
+            ),
+          )
+        else
+          // Phone: floating Run button
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(Ui.rMd),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 64),
-          ],
-        ),
-        Positioned(
-          bottom: 20,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: LanguageBar(
-              selected: _selectedLanguage,
-              onChanged: _changeLanguage,
-              onFileNameChanged: (name) => setState(() => _fileName = name),
+              child: _runButton(compact: false),
             ),
           ),
-        ),
       ],
     );
   }
 
-  // ── Mobile Layout ──
+  // ── Tablet / Desktop ──
+  Widget _buildDesktopLayout() {
+    return Column(
+      children: [
+        if (_isReadOnly) const ReadOnlyBanner(),
+        Expanded(
+          child: Row(
+            children: [
+              Expanded(child: _buildEditor(dock: true)),
+              CollabPanel(
+                collaborators: _collaborators,
+                output: _output,
+                isRunning: _isRunning,
+                isOwner: _currentRole == UserRole.owner,
+                isReadOnly: _isReadOnly,
+                isLocked: _isLocked,
+                lockedBy: _lockedBy,
+                onLockToggle:
+                    _currentRole == UserRole.owner ? _handleLockToggle : null,
+                onNewPad: _openNewPad,
+              ),
+            ],
+          ),
+        ),
+        _statusBar(compact: false),
+      ],
+    );
+  }
+
+  // ── Phone ──
   Widget _buildMobileLayout() {
     return Column(
       children: [
         if (_isReadOnly) const ReadOnlyBanner(),
-
-        // Editor + floating Run
-        Expanded(
-          child: _buildEditorWithRun(wrap: true, lineNumbers: false),
-        ),
-
-        // Bottom panel — animated
+        Expanded(child: _buildEditor(dock: false)),
+        _statusBar(compact: true),
         AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeInOut,
           height: _bottomPanelVisible ? 260 : 0,
           child: _bottomPanelVisible
-              ? _MobilePanelTabs(
+              ? MobilePanel(
                   collaborators: _collaborators,
                   output: _output,
                   isRunning: _isRunning,
-                  language: _selectedLanguage,
                   isOwner: _currentRole == UserRole.owner,
                   isReadOnly: _isReadOnly,
                   isLocked: _isLocked,
                   lockedBy: _lockedBy,
-                  onLockToggle: _currentRole == UserRole.owner
-                      ? _handleLockToggle
-                      : null,
+                  onLockToggle:
+                      _currentRole == UserRole.owner ? _handleLockToggle : null,
                   onNewPad: _openNewPad,
                 )
               : const SizedBox.shrink(),
         ),
-
-        // Toggle arrow + language bar
         Container(
           color: AppColors.surface,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () => setState(
                   () => _bottomPanelVisible = !_bottomPanelVisible,
                 ),
-                child: Container(
+                child: SizedBox(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(
-                        color: AppColors.white.withValues(alpha: 0.06),
-                      ),
-                    ),
-                  ),
+                  height: 28,
                   child: Icon(
                     _bottomPanelVisible
                         ? Icons.keyboard_arrow_down_rounded
@@ -583,410 +675,15 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
               LanguageBar(
+                stacked: true,
                 selected: _selectedLanguage,
                 onChanged: _changeLanguage,
-                onFileNameChanged: (name) => setState(() => _fileName = name),
+                onFileNameChanged: (n) => setState(() => _fileName = n),
               ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-// ── Floating Run button ──
-class _RunFab extends StatelessWidget {
-  final bool isRunning;
-  final VoidCallback onTap;
-
-  const _RunFab({required this.isRunning, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: isRunning ? AppColors.card : AppColors.whiteDim,
-        borderRadius: BorderRadius.circular(30),
-        border: isRunning ? Border.all(color: AppColors.border) : null,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.5),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-          if (!isRunning)
-            BoxShadow(
-              color: AppColors.white.withValues(alpha: 0.14),
-              blurRadius: 22,
-            ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(30),
-          onTap: isRunning ? null : onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (isRunning)
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.textSecondary,
-                    ),
-                  )
-                else
-                  const Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.black,
-                    size: 20,
-                  ),
-                const SizedBox(width: 6),
-                Text(
-                  isRunning ? 'Running' : 'Run',
-                  style: TextStyle(
-                    color: isRunning ? AppColors.textSecondary : Colors.black,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Mobile Panel Tabs ──
-class _MobilePanelTabs extends StatefulWidget {
-  final List<Collaborator> collaborators;
-  final String output;
-  final bool isRunning;
-  final String language;
-  final bool isOwner;
-  final bool isReadOnly;
-  final bool isLocked;
-  final String lockedBy;
-  final VoidCallback? onLockToggle;
-  final VoidCallback? onNewPad;
-
-  const _MobilePanelTabs({
-    required this.collaborators,
-    required this.output,
-    required this.isRunning,
-    required this.language,
-    required this.isOwner,
-    required this.isReadOnly,
-    required this.isLocked,
-    required this.lockedBy,
-    this.onLockToggle,
-    this.onNewPad,
-  });
-
-  @override
-  State<_MobilePanelTabs> createState() => _MobilePanelTabsState();
-}
-
-class _MobilePanelTabsState extends State<_MobilePanelTabs> {
-  int _tab = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border(
-          top: BorderSide(color: AppColors.white.withValues(alpha: 0.06)),
-        ),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              _TabBtn(
-                label: 'Output',
-                selected: _tab == 0,
-                onTap: () => setState(() => _tab = 0),
-                dot: widget.isRunning,
-              ),
-              _TabBtn(
-                label: 'Collaborators',
-                selected: _tab == 1,
-                onTap: () => setState(() => _tab = 1),
-                dot: true,
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: widget.onNewPad,
-                child: Container(
-                  margin: const EdgeInsets.only(right: 12),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.whiteDim,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.add_rounded, color: Colors.black, size: 12),
-                      SizedBox(width: 3),
-                      Text(
-                        'New Pad',
-                        style: TextStyle(
-                          color: Colors.black,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Container(height: 1, color: AppColors.border),
-          Expanded(
-            child: _tab == 0
-                ? _OutputTab(
-                    output: widget.output,
-                    isRunning: widget.isRunning,
-                  )
-                : _CollabTab(
-                    collaborators: widget.collaborators,
-                    isOwner: widget.isOwner,
-                    isReadOnly: widget.isReadOnly,
-                    isLocked: widget.isLocked,
-                    lockedBy: widget.lockedBy,
-                    onLockToggle: widget.onLockToggle,
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TabBtn extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool dot;
-
-  const _TabBtn({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.dot = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: selected ? AppColors.white : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-        ),
-        child: Row(
-          children: [
-            if (dot)
-              Container(
-                width: 5,
-                height: 5,
-                margin: const EdgeInsets.only(right: 5),
-                decoration: const BoxDecoration(
-                  color: AppColors.green,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? AppColors.textPrimary : AppColors.textMuted,
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _OutputTab extends StatelessWidget {
-  final String output;
-  final bool isRunning;
-
-  const _OutputTab({required this.output, required this.isRunning});
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(14),
-      child: Text(
-        output.isEmpty
-            ? (isRunning ? 'Running...' : 'Run your code to see output here...')
-            : output,
-        style: TextStyle(
-          color: output.isEmpty ? AppColors.textMuted : AppColors.green,
-          fontFamily: 'monospace',
-          fontSize: 13,
-        ),
-      ),
-    );
-  }
-}
-
-class _CollabTab extends StatelessWidget {
-  final List<Collaborator> collaborators;
-  final bool isOwner;
-  final bool isReadOnly;
-  final bool isLocked;
-  final String lockedBy;
-  final VoidCallback? onLockToggle;
-
-  const _CollabTab({
-    required this.collaborators,
-    required this.isOwner,
-    required this.isReadOnly,
-    required this.isLocked,
-    required this.lockedBy,
-    this.onLockToggle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ...collaborators.map(
-            (c) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: c.color,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Text(
-                        c.initials,
-                        style: const TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    c.name,
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          if (isLocked && !isOwner)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: Colors.orange.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: Colors.orange.withValues(alpha: 0.2),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.lock_rounded,
-                    size: 13,
-                    color: Colors.orange,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Locked by $lockedBy',
-                    style: const TextStyle(color: Colors.orange, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-
-          if (isOwner)
-            GestureDetector(
-              onTap: onLockToggle,
-              child: Container(
-                margin: const EdgeInsets.only(top: 6),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: isReadOnly
-                      ? Colors.orange.withValues(alpha: 0.08)
-                      : AppColors.card,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isReadOnly
-                        ? Colors.orange.withValues(alpha: 0.3)
-                        : AppColors.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      isReadOnly
-                          ? Icons.lock_rounded
-                          : Icons.lock_open_rounded,
-                      size: 13,
-                      color: isReadOnly ? Colors.orange : AppColors.textMuted,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      isReadOnly ? 'Locked' : 'Lock pad',
-                      style: TextStyle(
-                        color:
-                            isReadOnly ? Colors.orange : AppColors.textMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

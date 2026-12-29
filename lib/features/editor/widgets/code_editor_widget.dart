@@ -6,7 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/constants/app_colors.dart';
 import 'remote_cursors_layer.dart';
 
-class CodeEditorWidget extends StatelessWidget {
+class CodeEditorWidget extends StatefulWidget {
   final CodeController controller;
   final bool readOnly;
   final Function(String)? onChanged;
@@ -27,30 +27,39 @@ class CodeEditorWidget extends StatelessWidget {
   });
 
   @override
+  State<CodeEditorWidget> createState() => _CodeEditorWidgetState();
+}
+
+class _CodeEditorWidgetState extends State<CodeEditorWidget> {
+  final GlobalKey _fieldKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
-    final fs = fontSize.toDouble();
+    final w = widget;
+    final fs = w.fontSize.toDouble();
 
     return CodeTheme(
       data: CodeThemeData(styles: atomOneDarkTheme),
       child: SingleChildScrollView(
-        // Floating dock ke peeche last lines na chhupein
+        // Floating Run / dock ke peeche last lines na chhupein
         padding: const EdgeInsets.only(bottom: 112),
         child: Stack(
           children: [
             CodeField(
-              controller: controller,
-              readOnly: readOnly,
-              onChanged: onChanged,
-              wrap: wordWrap,
+              key: _fieldKey,
+              controller: w.controller,
+              readOnly: w.readOnly,
+              onChanged: w.onChanged,
+              wrap: w.wordWrap,
               cursorColor: AppColors.white,
               textStyle: GoogleFonts.jetBrainsMono(
                 fontSize: fs,
                 height: EditorMetrics.lineHeightFactor,
               ),
               gutterStyle: GutterStyle(
-                width: showLineNumbers ? 48 : 0,
-                margin: showLineNumbers ? 8 : 0,
-                showLineNumbers: showLineNumbers,
+                width: w.showLineNumbers ? 48 : 0,
+                margin: w.showLineNumbers ? 8 : 0,
+                showLineNumbers: w.showLineNumbers,
                 textStyle: GoogleFonts.jetBrainsMono(
                   color: AppColors.textMuted,
                   fontSize: fs,
@@ -63,7 +72,7 @@ class CodeEditorWidget extends StatelessWidget {
               minLines: 30,
             ),
 
-            if (showLineNumbers)
+            if (w.showLineNumbers)
               Positioned(
                 top: 0,
                 bottom: 0,
@@ -74,16 +83,15 @@ class CodeEditorWidget extends StatelessWidget {
                 ),
               ),
 
-            // Collaborators ke cursors (word wrap OFF hone par)
-            if (!wordWrap && remoteCursors != null)
+            if (w.remoteCursors != null)
               Positioned.fill(
-                child: ValueListenableBuilder<List<RemoteCursor>>(
-                  valueListenable: remoteCursors!,
-                  builder: (_, list, __) => RemoteCursorsLayer(
-                    cursors: list,
-                    fontSize: fs,
-                    hasGutter: showLineNumbers,
-                  ),
+                child: RemoteCursorsLayer(
+                  cursors: w.remoteCursors!,
+                  controller: w.controller,
+                  fieldKey: _fieldKey,
+                  fontSize: fs,
+                  hasGutter: w.showLineNumbers,
+                  wrap: w.wordWrap,
                 ),
               ),
           ],

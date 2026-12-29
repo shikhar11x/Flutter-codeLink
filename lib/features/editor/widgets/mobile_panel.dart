@@ -5,6 +5,96 @@ import '../../../core/widgets/app_button.dart';
 import '../../collaborator/models/collaborator_model.dart';
 import '../../collaborator/widgets/collab_panel.dart';
 
+/// Editor ke neeche wali bar: tap karo toh Output / Collaborators panel
+/// khulta-band hota hai. Phone aur narrow Chrome dono mein same jagah.
+class PanelToggleBar extends StatelessWidget {
+  final bool open;
+  final bool isRunning;
+  final int online;
+  final VoidCallback onTap;
+
+  const PanelToggleBar({
+    super.key,
+    required this.open,
+    required this.isRunning,
+    required this.online,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: Row(
+            children: [
+              if (isRunning)
+                const SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.green,
+                  ),
+                )
+              else
+                const Icon(
+                  Icons.terminal_rounded,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
+              const SizedBox(width: 8),
+              Text(
+                isRunning ? 'Running…' : 'Output',
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontSize: Ui.fsMd,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '·  $online online',
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: Ui.fsSm,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(Ui.rSm + 2),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: AnimatedRotation(
+                  turns: open ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  child: const Icon(
+                    Icons.keyboard_arrow_up_rounded,
+                    size: 20,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class MobilePanel extends StatefulWidget {
   final List<Collaborator> collaborators;
   final String output;

@@ -286,11 +286,17 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _runCode() async {
     if (_isRunning) return;
+
+    final mobile = Ui.isMobile(context);
+    // Phone pe keyboard band karo taaki output panel dikh sake
+    if (mobile) FocusManager.instance.primaryFocus?.unfocus();
+
     setState(() {
       _isRunning = true;
       _output = '';
-      if (Ui.isMobile(context)) _bottomPanelVisible = true;
+      if (mobile) _bottomPanelVisible = true;
     });
+
     final result = await ExecutionService.execute(
       language: _selectedLanguage,
       code: _codeController.text,
@@ -628,62 +634,70 @@ class _EditorScreenState extends State<EditorScreen> {
 
   // ── Phone ──
   Widget _buildMobileLayout() {
-    return Column(
-      children: [
-        if (_isReadOnly) const ReadOnlyBanner(),
-        Expanded(child: _buildEditor(dock: false)),
-        _statusBar(compact: true),
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeInOut,
-          height: _bottomPanelVisible ? 260 : 0,
-          child: _bottomPanelVisible
-              ? MobilePanel(
-                  collaborators: _collaborators,
-                  output: _output,
-                  isRunning: _isRunning,
-                  isOwner: _currentRole == UserRole.owner,
-                  isReadOnly: _isReadOnly,
-                  isLocked: _isLocked,
-                  lockedBy: _lockedBy,
-                  onLockToggle:
-                      _currentRole == UserRole.owner ? _handleLockToggle : null,
-                  onNewPad: _openNewPad,
-                )
-              : const SizedBox.shrink(),
-        ),
-        Container(
-          color: AppColors.surface,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+        // Chhoti screen (landscape) pe panel adha-se zyada na le
+        final panelH = min(260.0, box.maxHeight * 0.45);
+        final showPanel = _bottomPanelVisible && !keyboardOpen;
+
+        return Column(
+          children: [
+            if (_isReadOnly) const ReadOnlyBanner(),
+            Expanded(child: _buildEditor(dock: false)),
+
+            // Keyboard khula ho toh toggle bar, panel aur language bar hide
+            if (!keyboardOpen)
+              PanelToggleBar(
+                open: _bottomPanelVisible,
+                isRunning: _isRunning,
+                online: _collaborators.length,
                 onTap: () => setState(
                   () => _bottomPanelVisible = !_bottomPanelVisible,
                 ),
-                child: SizedBox(
-                  width: double.infinity,
-                  height: 28,
-                  child: Icon(
-                    _bottomPanelVisible
-                        ? Icons.keyboard_arrow_down_rounded
-                        : Icons.keyboard_arrow_up_rounded,
-                    color: AppColors.textMuted,
-                    size: 20,
+              ),
+
+            ClipRect(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeInOut,
+                height: showPanel ? panelH : 0,
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minHeight: 0,
+                  maxHeight: panelH,
+                  child: SizedBox(
+                    height: panelH,
+                    child: MobilePanel(
+                      collaborators: _collaborators,
+                      output: _output,
+                      isRunning: _isRunning,
+                      isOwner: _currentRole == UserRole.owner,
+                      isReadOnly: _isReadOnly,
+                      isLocked: _isLocked,
+                      lockedBy: _lockedBy,
+                      onLockToggle: _currentRole == UserRole.owner
+                          ? _handleLockToggle
+                          : null,
+                      onNewPad: _openNewPad,
+                    ),
                   ),
                 ),
               ),
+            ),
+
+            _statusBar(compact: true),
+
+            if (!keyboardOpen)
               LanguageBar(
                 stacked: true,
                 selected: _selectedLanguage,
                 onChanged: _changeLanguage,
                 onFileNameChanged: (n) => setState(() => _fileName = n),
               ),
-            ],
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

@@ -27,6 +27,17 @@ const initDB = async () => {
       );
     `);
 
+    // Lock columns — har start pe chalana safe hai
+    await pool.query(
+      `ALTER TABLE pads ADD COLUMN IF NOT EXISTS locked_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL`
+    );
+    await pool.query(
+      `ALTER TABLE pads ADD COLUMN IF NOT EXISTS locked_by_name VARCHAR(100)`
+    );
+    await pool.query(
+      `ALTER TABLE pads ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ`
+    );
+
     await pool.query(`
       CREATE TABLE IF NOT EXISTS pad_permissions (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -51,9 +62,9 @@ const initDB = async () => {
       );
     `);
 
-    console.log('All tables created');
+    console.log('✅ All tables created');
   } catch (err) {
-    console.error('DB init error:', err);
+    console.error('❌ DB init error:', err);
   }
 };
 

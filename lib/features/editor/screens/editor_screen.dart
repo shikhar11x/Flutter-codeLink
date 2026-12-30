@@ -16,17 +16,21 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/theme/ui.dart';
 import '../../../core/utils/slug_generator.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../auth/widgets/auth_sheet.dart';
 import '../../collaborator/models/collaborator_model.dart';
 import '../../collaborator/widgets/avatar_group.dart';
 import '../../collaborator/widgets/collab_panel.dart';
 import '../../collaborator/widgets/permission_badge.dart';
+import '../../lock/models/pad_lock.dart';
+import '../../lock/widgets/lock_banner.dart';
+import '../../lock/widgets/lock_control.dart';
+import '../../lock/widgets/lock_duration_sheet.dart';
 import '../../share/widgets/share_drawer.dart';
 import '../../settings/widgets/settings_sheet.dart';
 import '../widgets/language_bar.dart';
 import '../widgets/code_editor_widget.dart';
 import '../widgets/editor_status_bar.dart';
 import '../widgets/mobile_panel.dart';
-import '../widgets/readonly_banner.dart';
 import '../widgets/remote_cursors_layer.dart';
 import '../widgets/pad_title.dart';
 
@@ -52,27 +56,35 @@ class _EditorScreenState extends State<EditorScreen> {
   ];
 
   late final String _myColor = _palette[Random().nextInt(_palette.length)];
-  late final String _myName = AuthService.isLoggedIn
+  late final String _guestName = 'Guest ${1000 + Random().nextInt(9000)}';
+
+  String get _myName => AuthService.isLoggedIn
       ? (AuthService.user?['name'] ?? 'Anonymous').toString()
-      : 'Guest ${1000 + Random().nextInt(9000)}';
+      : _guestName;
+
+  String? get _myId => AuthService.userId;
 
   String _selectedLanguage = 'Java';
-  UserRole _currentRole = UserRole.owner;
   bool _showLineNumbers = true;
   bool _wordWrap = false;
   bool _prefsInit = false;
   int _fontSize = 14;
-  bool _isReadOnly = false;
   bool _isLoading = true;
   bool _isConnected = false;
   String _output = '';
   bool _isRunning = false;
   String _fileName = 'Main.java';
-  bool _isLocked = false;
-  String _lockedBy = '';
   bool _bottomPanelVisible = false;
   late CodeController _codeController;
   DateTime? _lastEmit;
+
+  // Lock
+  PadLock _lock = PadLock.none;
+  Timer? _lockTimer;
+
+  bool get _blocked => _lock.blocks(_myId);
+  bool get _isReadOnly => _blocked;
+  UserRole get _role => _blocked ? UserRole.viewer : UserRole.owner;
 
   // Cursor tracking
   final ValueNotifier<(int, int)> _cursorPos = ValueNotifier((1, 1));
@@ -123,6 +135,16 @@ class _EditorScreenState extends State<EditorScreen> {
     _codeController = _makeController(text, lang);
   }
 
+  /// Server se aaya text lagao, cursor ko safe range mein rakho.
+  void _setRemoteText(String content) {
+    if (content == _codeController.text) return;
+    final oldOffset = _codeController.selection.baseOffset;
+    _codeController.text = content;
+    _codeController.selection = TextSelection.collapsed(
+      offset: oldOffset.clamp(0, content.length).toInt(),
+    );
+  }
+
   void _onSelectionChanged() {
     final sel = _codeController.selection;
     if (!sel.isValid) return;
@@ -170,6 +192,59 @@ class _EditorScreenState extends State<EditorScreen> {
     _cursors.value = List.unmodifiable(_cursorMap.values);
   }
 
+  // ── Lock state ──
+  void _applyLock(PadLock next) {
+    _lockTimer?.cancel();
+    setState(() => _lock = next);
+
+    // Time poora hote hi editor apne aap unlock
+    if (next.active) {
+      _lockTimer = Timer(
+        next.remaining + const Duration(milliseconds: 400),
+        () {
+          if (mounted) setState(() => _lock = PadLock.none);
+        },
+      );
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Ui.rMd),
+            side: const BorderSide(color: AppColors.border),
+          ),
+          content: Text(
+            message,
+            style: const TextStyle(color: AppColors.textPrimary),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _onLockTap() async {
+    if (!AuthService.isLoggedIn) {
+      final ok = await AuthSheet.show(context);
+      if (ok != true || !mounted) return;
+      final token = AuthService.token;
+      if (token != null) SocketService.identify(token);
+      setState(() {}); // login ke baad naam / id refresh
+    }
+    if (!mounted) return;
+
+    final minutes = await LockDurationSheet.show(context);
+    if (minutes == null || !mounted) return;
+    SocketService.sendLock(widget.padSlug, minutes);
+  }
+
+  void _onUnlockTap() => SocketService.sendUnlock(widget.padSlug);
+
   // ── Init ──
   Future<void> _initPad() async {
     var pad = await PadService.getPad(widget.padSlug);
@@ -190,29 +265,40 @@ class _EditorScreenState extends State<EditorScreen> {
     _connectSocket();
   }
 
+  void _joinPad() {
+    SocketService.joinPad(
+      widget.padSlug,
+      _myName,
+      _myColor,
+      token: AuthService.token,
+    );
+  }
+
   void _connectSocket() {
     SocketService.connect();
-    SocketService.joinPad(widget.padSlug, _myName, _myColor);
+
+    // Pehli connection + har reconnect pe dobara join (identity bhi wapas)
+    SocketService.onConnect(_joinPad);
+    if (SocketService.isConnected) _joinPad();
 
     SocketService.onPadInit((data) {
-      if (mounted) {
-        setState(() {
-          _replaceController(
-            (data['content'] ?? '').toString(),
-            _selectedLanguage,
-          );
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _replaceController(
+          (data['content'] ?? '').toString(),
+          _selectedLanguage,
+        );
+      });
+      final lock = data['lock'];
+      _applyLock(
+        lock is Map
+            ? PadLock.fromJson(Map<String, dynamic>.from(lock))
+            : PadLock.none,
+      );
     });
 
     SocketService.onCodeUpdate((content) {
-      if (mounted && content != _codeController.text) {
-        final oldOffset = _codeController.selection.baseOffset;
-        _codeController.text = content;
-        _codeController.selection = TextSelection.collapsed(
-          offset: oldOffset.clamp(0, content.length).toInt(),
-        );
-      }
+      if (mounted) _setRemoteText(content);
     });
 
     SocketService.onUsersUpdate((users) {
@@ -252,16 +338,25 @@ class _EditorScreenState extends State<EditorScreen> {
       if (mounted) _changeLanguage(lang, emit: false);
     });
 
-    SocketService.onPadLocked((locked, lockedBy) {
-      if (mounted) {
-        setState(() {
-          _isLocked = locked;
-          _lockedBy = lockedBy;
-          if (_currentRole != UserRole.owner) {
-            _isReadOnly = locked;
-          }
-        });
-      }
+    // Lock lagा / hata / badla
+    SocketService.onLockState((d) {
+      if (mounted) _applyLock(PadLock.fromJson(d));
+    });
+
+    SocketService.onLockError((code, message) => _toast(message));
+
+    // Lock ke wajah se hamara edit reject: server ka text wapas lagao
+    SocketService.onEditDenied((d) {
+      if (!mounted) return;
+      final raw = d['lock'];
+      final lock = raw is Map
+          ? PadLock.fromJson(Map<String, dynamic>.from(raw))
+          : PadLock.none;
+      _applyLock(lock);
+      _setRemoteText((d['content'] ?? '').toString());
+      _toast(
+        'Pad is locked by ${lock.byName}. Your last change was not saved.',
+      );
     });
   }
 
@@ -277,6 +372,10 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _changeLanguage(String lang, {bool emit = true}) {
+    if (emit && _blocked) {
+      _toast('Locked by ${_lock.byName}. Language is view only.');
+      return;
+    }
     setState(() {
       _selectedLanguage = lang;
       _replaceController(_codeController.text, lang);
@@ -309,16 +408,6 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  void _handleLockToggle() {
-    final newLocked = !_isReadOnly;
-    setState(() {
-      _isReadOnly = newLocked;
-      _isLocked = newLocked;
-      _lockedBy = _myName;
-    });
-    SocketService.sendPadLock(widget.padSlug, newLocked, _myName);
-  }
-
   void _openNewPad() {
     Navigator.pushReplacement(
       context,
@@ -343,13 +432,13 @@ class _EditorScreenState extends State<EditorScreen> {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (_) => SettingsSheet(
-        currentRole: _currentRole,
+        currentRole: _role,
         padSlug: widget.padSlug,
         initialAnyoneCanEdit: !_isReadOnly,
         initialLineNumbers: _showLineNumbers,
         initialWordWrap: _wordWrap,
         initialFontSize: _fontSize,
-        onReadOnlyChanged: (val) => setState(() => _isReadOnly = val),
+        onReadOnlyChanged: (_) {},
         onLineNumbersChanged: (val) => setState(() => _showLineNumbers = val),
         onWordWrapChanged: (val) => setState(() => _wordWrap = val),
         onFontSizeChanged: (val) => setState(() => _fontSize = val),
@@ -362,6 +451,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   void dispose() {
+    _lockTimer?.cancel();
     _cursorTimer?.cancel();
     SocketService.offAll();
     _codeController.removeListener(_onSelectionChanged);
@@ -370,6 +460,21 @@ class _EditorScreenState extends State<EditorScreen> {
     _cursors.dispose();
     super.dispose();
   }
+
+  // ── Shared pieces ──
+  Widget _lockControl() => LockControl(
+    lock: _lock,
+    loggedIn: AuthService.isLoggedIn,
+    myId: _myId,
+    onLock: _onLockTap,
+    onUnlock: _onUnlockTap,
+  );
+
+  Widget _lockBanner() => LockBanner(
+    lock: _lock,
+    mine: _lock.isMine(_myId),
+    onUnlock: _onUnlockTap,
+  );
 
   // ── Build ──
   @override
@@ -425,10 +530,7 @@ class _EditorScreenState extends State<EditorScreen> {
             const SizedBox(width: 8),
           ],
           Expanded(
-            child: PadTitle(
-              padSlug: widget.padSlug,
-              onTitleChanged: (_) {},
-            ),
+            child: PadTitle(padSlug: widget.padSlug, onTitleChanged: (_) {}),
           ),
           Container(
             width: 7,
@@ -458,7 +560,7 @@ class _EditorScreenState extends State<EditorScreen> {
           const SizedBox(width: 6),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),
-            child: PermissionBadge(role: _currentRole),
+            child: PermissionBadge(role: _role),
           ),
           const SizedBox(width: 2),
           IconButton(
@@ -482,7 +584,7 @@ class _EditorScreenState extends State<EditorScreen> {
         if (isMobile) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),
-            child: PermissionBadge(role: _currentRole),
+            child: PermissionBadge(role: _role),
           ),
           PopupMenuButton(
             icon: const Icon(
@@ -498,6 +600,18 @@ class _EditorScreenState extends State<EditorScreen> {
             itemBuilder: (_) => [
               _menuItem(Icons.share_rounded, 'Share', _showShareDrawer),
               _menuItem(Icons.tune_rounded, 'Settings', _showSettingsSheet),
+              if (!_blocked)
+                _lock.isMine(_myId)
+                    ? _menuItem(
+                        Icons.lock_open_rounded,
+                        'Unlock pad',
+                        _onUnlockTap,
+                      )
+                    : _menuItem(
+                        Icons.lock_outline_rounded,
+                        'Lock pad',
+                        _onLockTap,
+                      ),
               _menuItem(Icons.add_rounded, 'New Pad', _openNewPad),
             ],
           ),
@@ -607,7 +721,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _buildDesktopLayout() {
     return Column(
       children: [
-        if (_isReadOnly) const ReadOnlyBanner(),
+        if (_lock.active) _lockBanner(),
         Expanded(
           child: Row(
             children: [
@@ -616,12 +730,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 collaborators: _collaborators,
                 output: _output,
                 isRunning: _isRunning,
-                isOwner: _currentRole == UserRole.owner,
-                isReadOnly: _isReadOnly,
-                isLocked: _isLocked,
-                lockedBy: _lockedBy,
-                onLockToggle:
-                    _currentRole == UserRole.owner ? _handleLockToggle : null,
+                lockControl: _lockControl(),
                 onNewPad: _openNewPad,
               ),
             ],
@@ -643,7 +752,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
         return Column(
           children: [
-            if (_isReadOnly) const ReadOnlyBanner(),
+            if (_lock.active) _lockBanner(),
             Expanded(child: _buildEditor(dock: false)),
 
             // Keyboard khula ho toh toggle bar, panel aur language bar hide
@@ -652,9 +761,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 open: _bottomPanelVisible,
                 isRunning: _isRunning,
                 online: _collaborators.length,
-                onTap: () => setState(
-                  () => _bottomPanelVisible = !_bottomPanelVisible,
-                ),
+                onTap: () =>
+                    setState(() => _bottomPanelVisible = !_bottomPanelVisible),
               ),
 
             ClipRect(
@@ -672,13 +780,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       collaborators: _collaborators,
                       output: _output,
                       isRunning: _isRunning,
-                      isOwner: _currentRole == UserRole.owner,
-                      isReadOnly: _isReadOnly,
-                      isLocked: _isLocked,
-                      lockedBy: _lockedBy,
-                      onLockToggle: _currentRole == UserRole.owner
-                          ? _handleLockToggle
-                          : null,
+                      lockControl: _lockControl(),
                       onNewPad: _openNewPad,
                     ),
                   ),

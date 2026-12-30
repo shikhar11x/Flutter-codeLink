@@ -99,11 +99,7 @@ class MobilePanel extends StatefulWidget {
   final List<Collaborator> collaborators;
   final String output;
   final bool isRunning;
-  final bool isOwner;
-  final bool isReadOnly;
-  final bool isLocked;
-  final String lockedBy;
-  final VoidCallback? onLockToggle;
+  final Widget? lockControl;
   final VoidCallback? onNewPad;
 
   const MobilePanel({
@@ -111,11 +107,7 @@ class MobilePanel extends StatefulWidget {
     required this.collaborators,
     required this.output,
     required this.isRunning,
-    required this.isOwner,
-    required this.isReadOnly,
-    required this.isLocked,
-    required this.lockedBy,
-    this.onLockToggle,
+    this.lockControl,
     this.onNewPad,
   });
 
@@ -176,13 +168,7 @@ class _MobilePanelState extends State<MobilePanel> {
                       for (final c in widget.collaborators)
                         CollaboratorTile(collaborator: c),
                       const SizedBox(height: 8),
-                      LockControl(
-                        isOwner: widget.isOwner,
-                        isReadOnly: widget.isReadOnly,
-                        isLocked: widget.isLocked,
-                        lockedBy: widget.lockedBy,
-                        onToggle: widget.onLockToggle,
-                      ),
+                      if (widget.lockControl != null) widget.lockControl!,
                     ],
                   ),
           ),

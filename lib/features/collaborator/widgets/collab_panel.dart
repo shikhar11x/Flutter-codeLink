@@ -9,11 +9,7 @@ class CollabPanel extends StatefulWidget {
   final List<Collaborator> collaborators;
   final String output;
   final bool isRunning;
-  final bool isOwner;
-  final bool isReadOnly;
-  final bool isLocked;
-  final String lockedBy;
-  final VoidCallback? onLockToggle;
+  final Widget? lockControl;
   final VoidCallback? onNewPad;
 
   const CollabPanel({
@@ -21,11 +17,7 @@ class CollabPanel extends StatefulWidget {
     required this.collaborators,
     this.output = '',
     this.isRunning = false,
-    this.isOwner = false,
-    this.isReadOnly = false,
-    this.isLocked = false,
-    this.lockedBy = '',
-    this.onLockToggle,
+    this.lockControl,
     this.onNewPad,
   });
 
@@ -85,16 +77,11 @@ class _CollabPanelState extends State<CollabPanel> {
                     ],
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                  child: LockControl(
-                    isOwner: widget.isOwner,
-                    isReadOnly: widget.isReadOnly,
-                    isLocked: widget.isLocked,
-                    lockedBy: widget.lockedBy,
-                    onToggle: widget.onLockToggle,
+                if (widget.lockControl != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                    child: widget.lockControl,
                   ),
-                ),
                 const SizedBox(height: 6),
                 Container(height: 1, color: AppColors.border),
                 _PanelHeader(
@@ -236,63 +223,6 @@ class CollaboratorTile extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class LockControl extends StatelessWidget {
-  final bool isOwner;
-  final bool isReadOnly;
-  final bool isLocked;
-  final String lockedBy;
-  final VoidCallback? onToggle;
-
-  const LockControl({
-    super.key,
-    required this.isOwner,
-    required this.isReadOnly,
-    required this.isLocked,
-    required this.lockedBy,
-    this.onToggle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (isOwner) {
-      return AppButton(
-        label: isReadOnly ? 'Unlock pad' : 'Lock pad',
-        icon: isReadOnly ? Icons.lock_rounded : Icons.lock_open_rounded,
-        style: AppButtonStyle.secondary,
-        compact: true,
-        expand: true,
-        onTap: onToggle,
-      );
-    }
-    if (isLocked) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.orange.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(Ui.rMd),
-          border: Border.all(color: Colors.orange.withValues(alpha: 0.25)),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.lock_rounded, size: 13, color: Colors.orange),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                'Locked by $lockedBy',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.orange, fontSize: Ui.fsSm),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return const SizedBox.shrink();
   }
 }
 

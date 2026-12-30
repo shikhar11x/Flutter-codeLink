@@ -17,6 +17,8 @@ class SocketService {
     return _socket!;
   }
 
+  static bool get isConnected => _socket?.connected ?? false;
+
   static void connect() {
     if (!socket.connected) socket.connect();
   }
@@ -26,12 +28,23 @@ class SocketService {
   }
 
   // ── Emit ──
-  static void joinPad(String slug, String userName, String color) {
+  static void joinPad(
+    String slug,
+    String userName,
+    String color, {
+    String? token,
+  }) {
     socket.emit('join_pad', {
       'slug': slug,
       'userName': userName,
       'color': color,
+      if (token != null) 'token': token,
     });
+  }
+
+  /// Login ke baad server ko batao ki ab hum kaun hain.
+  static void identify(String token) {
+    socket.emit('identify', {'token': token});
   }
 
   static void sendCodeChange(String slug, String content) {
@@ -46,15 +59,20 @@ class SocketService {
     socket.emit('language_change', {'slug': slug, 'language': language});
   }
 
-  static void sendPadLock(String slug, bool locked, String lockedBy) {
-    socket.emit('pad_lock', {
-      'slug': slug,
-      'locked': locked,
-      'lockedBy': lockedBy,
-    });
+  static void sendLock(String slug, int minutes) {
+    socket.emit('pad_lock', {'slug': slug, 'minutes': minutes});
+  }
+
+  static void sendUnlock(String slug) {
+    socket.emit('pad_unlock', {'slug': slug});
   }
 
   // ── Listen ──
+  /// Pehli connection aur har reconnect pe chalta hai.
+  static void onConnect(void Function() callback) {
+    socket.on('connect', (_) => callback());
+  }
+
   static void onCodeUpdate(Function(String) callback) {
     socket.on('code_update', (data) => callback(data['content']));
   }
@@ -77,19 +95,38 @@ class SocketService {
     });
   }
 
-  static void onPadLocked(Function(bool, String) callback) {
-    socket.on(
-      'pad_locked',
-      (data) => callback(data['locked'] as bool, data['lockedBy'] as String),
-    );
+  static void onLockState(Function(Map<String, dynamic>) callback) {
+    socket.on('pad_lock_state', (data) {
+      callback(Map<String, dynamic>.from(data as Map));
+    });
+  }
+
+  static void onLockError(Function(String code, String message) callback) {
+    socket.on('lock_error', (data) {
+      final m = Map<String, dynamic>.from(data as Map);
+      callback(
+        (m['code'] ?? '').toString(),
+        (m['message'] ?? 'Something went wrong').toString(),
+      );
+    });
+  }
+
+  /// Lock ki wajah se hamara edit reject hua.
+  static void onEditDenied(Function(Map<String, dynamic>) callback) {
+    socket.on('edit_denied', (data) {
+      callback(Map<String, dynamic>.from(data as Map));
+    });
   }
 
   static void offAll() {
+    socket.off('connect');
     socket.off('code_update');
     socket.off('users_update');
     socket.off('pad_init');
     socket.off('language_update');
     socket.off('cursor_update');
-    socket.off('pad_locked');
+    socket.off('pad_lock_state');
+    socket.off('lock_error');
+    socket.off('edit_denied');
   }
 }

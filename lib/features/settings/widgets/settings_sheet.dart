@@ -177,25 +177,6 @@ class _SettingsSheetState extends State<SettingsSheet> {
           ),
           const SizedBox(height: 24),
 
-          // Access control — owner only
-          if (widget.currentRole == UserRole.owner) ...[
-            Text(
-              'ACCESS CONTROL',
-              style: AppTheme.label.copyWith(color: AppColors.textMuted),
-            ),
-            const SizedBox(height: 10),
-            SettingsTile(
-              icon: Icons.people_outline_rounded,
-              title: 'Anyone can edit',
-              subtitle: 'Anyone with the link can make changes',
-              trailing: _buildSwitch(_anyoneCanEdit, (val) {
-                setState(() => _anyoneCanEdit = val);
-                widget.onReadOnlyChanged(!val);
-              }),
-            ),
-            const SizedBox(height: 20),
-          ],
-
           Text(
             'EDITOR',
             style: AppTheme.label.copyWith(color: AppColors.textMuted),
